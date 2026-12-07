@@ -1,0 +1,40 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(thulir_llama LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+# Pinned llama.cpp commit (tag b13023). Override with -DLLAMA_DIR=/path for offline builds.
+set(LLAMA_COMMIT 7258196bf3df9cd7d78e8a00111f5412cf8c55da)
+
+set(BUILD_SHARED_LIBS OFF)
+set(LLAMA_BUILD_COMMON OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_SERVER OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_APP OFF CACHE BOOL "" FORCE)
+set(LLAMA_CURL OFF CACHE BOOL "" FORCE)
+set(LLAMA_OPENSSL OFF CACHE BOOL "" FORCE)
+set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
+set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
+set(GGML_LLAMAFILE OFF CACHE BOOL "" FORCE)
+
+if(LLAMA_DIR)
+    add_subdirectory(${LLAMA_DIR} llama EXCLUDE_FROM_ALL)
+else()
+    include(FetchContent)
+    FetchContent_Declare(llama URL https://github.com/ggml-org/llama.cpp/archive/${LLAMA_COMMIT}.tar.gz)
+    FetchContent_MakeAvailable(llama)
+endif()
+
+if(ANDROID)
+    add_library(thulir_llama SHARED engine.cpp jni.cpp)
+    find_library(log-lib log)
+    target_link_libraries(thulir_llama llama ${log-lib})
+    target_link_options(thulir_llama PRIVATE "-Wl,-z,max-page-size=16384")
+else()
+    # Host check: compiles the same engine and validates the tool grammar.
+    add_executable(host_test host_test.cpp engine.cpp)
+    target_link_libraries(host_test llama)
+endif()

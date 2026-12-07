@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">THULIR AI</string>
+    <string name="a11y_description">Lets THULIR go back or home, scroll, tap a button you name and confirm, and press WhatsApp Send after you approve a message. Screen content is not stored or sent anywhere.</string>
+</resources>
