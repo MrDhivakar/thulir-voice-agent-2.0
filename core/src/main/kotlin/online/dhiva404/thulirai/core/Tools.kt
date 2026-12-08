@@ -37,6 +37,11 @@ enum class Tool(
     REMEMBER("remember", "Save a memory the user asked to keep", listOf("text")),
     RECALL("recall", "List saved memories"),
     ADD_NOTE("add_note", "Save a personal note", listOf("text")),
+    AUTO_ANSWER("auto_answer", "Turn automatic AI answering of incoming calls on or off", listOf("state")),
+    AI_CALL("ai_call", "Phone someone and speak with them on the user's behalf", listOf("target"), listOf("goal"), sensitive = true),
+    ANSWER_WITH_AI("answer_with_ai", "Answer the ringing call with the AI call agent to collect a message"),
+    TELL_CALLER("tell_caller", "Relay a message to the person on the current AI call", listOf("message"), sensitive = true),
+    CALL_SUMMARY("call_summary", "Summarize the most recent AI call"),
     STOP("stop", "Stop speaking and listening");
 
     companion object {

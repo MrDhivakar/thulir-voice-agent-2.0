@@ -36,7 +36,7 @@ import online.dhiva404.thulirai.phone.Reminders
 import online.dhiva404.thulirai.service.AssistantService
 
 @Composable
-private fun Page(content: @Composable ColumnScope.() -> Unit) = Column(
+internal fun Page(content: @Composable ColumnScope.() -> Unit) = Column(
     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
     content = content,
@@ -446,7 +446,7 @@ fun PrivacyScreen(app: App) {
             Text("The language model runs on this phone. Conversations, memories, notes, call log and settings stay in private app storage and are excluded from backups.")
             Text("Speech recognition and speech output are provided by your phone's installed services, which may use the network under their own policies.")
             Text("Data leaves the phone only when you approve a message or call, or if you turn on the online fallback.")
-            Text("No audio or call is ever recorded.")
+            Text("No audio or call is ever recorded. AI calls are summarised; summaries (and transcripts, only if you consent and enable it) are encrypted with the Android Keystore.")
         }
         Section("Your controls") {
             Toggle("Save conversation history", s.saveHistory) { v -> app.settings.update { it.copy(saveHistory = v) } }

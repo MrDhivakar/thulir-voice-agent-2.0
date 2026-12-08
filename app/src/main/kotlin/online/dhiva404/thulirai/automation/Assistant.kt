@@ -11,6 +11,11 @@ import kotlinx.coroutines.launch
 import online.dhiva404.thulirai.App
 import online.dhiva404.thulirai.a11y.ThulirAccessibilityService
 import online.dhiva404.thulirai.ai.OnlineFallback
+import online.dhiva404.thulirai.call.AgentInCallService
+import online.dhiva404.thulirai.call.CallCapabilities
+import online.dhiva404.thulirai.call.CallSessions
+import online.dhiva404.thulirai.data.Vault
+import online.dhiva404.thulirai.helper.HelperLauncher
 import online.dhiva404.thulirai.core.*
 import online.dhiva404.thulirai.data.ChatMessage
 import online.dhiva404.thulirai.data.CommandStat
@@ -286,6 +291,14 @@ class Assistant(private val app: App) {
                     }
                 }
             }
+            Tool.AI_CALL -> prepareAiCall(call)
+            Tool.TELL_CALLER -> {
+                val msg = call["message"]!!
+                confirm(call, language.pick("Tell the caller: \"$msg\"?", "Caller-kitta \"$msg\" nu solla?", "அழைப்பவரிடம் \"$msg\" என்று சொல்லவா?")) {
+                    if (CallSessions.tell(msg)) language.pick("Passed to the caller.", "Caller-kitta sollitten.", "சொல்லிவிட்டேன்.")
+                    else language.pick("There is no AI call in progress.", "AI call edhuvum nadakkala.", "AI அழைப்பு எதுவும் இல்லை.")
+                }
+            }
             Tool.END_CALL -> confirm(call, language.pick("End the call?", "Call cut pannattuma?", "அழைப்பை முடிக்கவா?")) { device.endCall(language) }
             else -> say(execute(call), external = call.tool == Tool.READ_NOTIFICATIONS || call.tool == Tool.SUMMARIZE_NOTIFICATIONS)
         }
@@ -356,6 +369,50 @@ class Assistant(private val app: App) {
                     val note = NotificationHub.latestFrom(name, whatsappOnly = true)
                     if (note != null && NotificationHub.reply(app, note.key, message)) sent(name, message)
                     else device.whatsapp(number, message, settings.countryCode, language)
+                }
+            }
+        }
+    }
+
+    /** Turns auto-answer on or off and says honestly what is still missing for it to work. */
+    private suspend fun setAutoAnswer(on: Boolean): String {
+        app.settings.update { it.copy(autoAnswer = on) }
+        CallSessions.autoAnswerOverride = null
+        if (!on) return language.pick("Automatic AI answering is off.", "Auto answer off pannitten.", "தானியங்கி பதில் நிறுத்தப்பட்டது.")
+        val facts = CallCapabilities.collect(app)
+        val missing = buildList {
+            if (!facts.isDefaultDialer) add(language.pick("THULIR is not the default phone app", "THULIR default phone app illa", "துளிர் இயல்புநிலை தொலைபேசி செயலி அல்ல"))
+            if (!facts.helperRunning) add(language.pick("the call-audio helper is not running", "call-audio helper odala", "அழைப்பு ஒலி உதவி இயங்கவில்லை"))
+        }
+        val base = language.pick("Automatic AI answering is on.", "Auto answer on pannitten.", "தானியங்கி பதில் இயக்கப்பட்டது.")
+        return if (missing.isEmpty()) base else "$base " + language.pick("But ${missing.joinToString(" and ")}, so calls will keep ringing. See Compatibility.", "Aana ${missing.joinToString(", ")}, so call ring aagitte irukkum. Compatibility paarunga.", "ஆனால் ${missing.joinToString(", ")}. இணக்கத்தன்மையைப் பார்க்கவும்.")
+    }
+
+    private suspend fun prepareAiCall(call: ToolCall) {
+        val who = call["target"] ?: return
+        val (name, number) = resolve(who) ?: return
+        if (android.telephony.PhoneNumberUtils.isEmergencyNumber(number)) {
+            say(language.pick("I won't let the AI call an emergency number.", "Emergency number-ku AI call panna mudiyadhu.", "அவசர எண்ணுக்கு AI அழைக்காது."))
+            return
+        }
+        val goal = call["goal"].orEmpty()
+        val prompt = language.pick(
+            "Let THULIR AI phone $name at $number${if (goal.isNotBlank()) " and $goal" else ""}? They will be told it is an AI.",
+            "THULIR AI $name-ku ($number) call pannattuma${if (goal.isNotBlank()) ": $goal" else ""}? Avanga AI nu sollidum.",
+            "துளிர் AI $name ($number) அழைக்கவா? அது AI என்று சொல்லப்படும்.",
+        )
+        confirm(call, prompt) {
+            val facts = CallCapabilities.collect(app)
+            when {
+                !facts.isDefaultDialer -> language.pick("THULIR must be the default phone app first (Compatibility screen).", "Mudhalla THULIR-ai default phone app aakkunga.", "முதலில் துளிரை இயல்புநிலை தொலைபேசி செயலியாக்குங்கள்.")
+                !facts.phoneGranted -> device.needPermission("Phone", language)
+                HelperLauncher.ensureRunning(app) != HelperLauncher.Result.Running -> language.pick("The call-audio helper is not running, so the AI can't speak on the call. See Compatibility.", "Call-audio helper odala. Compatibility paarunga.", "அழைப்பு ஒலி உதவி இயங்கவில்லை.")
+                else -> {
+                    CallSessions.pendingAi = CallSessions.PendingAiCall(number, goal, name)
+                    runCatching {
+                        app.getSystemService(android.telecom.TelecomManager::class.java).placeCall(android.net.Uri.fromParts("tel", number, null), android.os.Bundle())
+                        language.pick("Calling $name with the AI.", "$name-ku AI call pannuren.", "$name-ஐ AI மூலம் அழைக்கிறேன்.")
+                    }.getOrElse { CallSessions.pendingAi = null; "Could not place the call: ${it.message}" }
                 }
             }
         }
@@ -441,6 +498,21 @@ class Assistant(private val app: App) {
                 }
             }
             Tool.ANSWER_CALL -> device.answerCall(language)
+            Tool.AUTO_ANSWER -> setAutoAnswer(call["state"] == "on")
+            Tool.ANSWER_WITH_AI -> {
+                val ringing = CallSessions.primary?.takeIf { CallSessions.ui.value.ringing }
+                if (ringing == null || AgentInCallService.instance == null) {
+                    language.pick("No call is ringing, or THULIR is not the default phone app.", "Ring aagura call illa, illa THULIR default phone app illa.", "அழைப்பு ஒலிக்கவில்லை, அல்லது துளிர் இயல்புநிலை தொலைபேசி செயலி அல்ல.")
+                } else {
+                    CallSessions.answerWithAi()
+                    language.pick("Answering with the AI.", "AI-oda answer pannuren.", "AI மூலம் பதிலளிக்கிறேன்.")
+                }
+            }
+            Tool.CALL_SUMMARY -> {
+                val last = dao.lastAiCall()
+                if (last == null) language.pick("There is no AI call yet.", "AI call innum illa.", "AI அழைப்பு இன்னும் இல்லை.")
+                else runCatching { Vault.decrypt(last.summaryEnc) }.getOrElse { "The summary could not be decrypted." }
+            }
             Tool.FIND_CONTACT -> resolve(call["name"]!!)?.let { "${it.first}: ${it.second}" } ?: ""
             Tool.SCREEN_ACTION -> {
                 val service = ThulirAccessibilityService.instance ?: return needAccessibility()
@@ -461,7 +533,7 @@ class Assistant(private val app: App) {
                 else items.joinToString(". ") { it.text }
             }
             Tool.STOP -> language.pick("Okay.", "Sari.", "சரி.")
-            Tool.DRAFT_REPLY, Tool.SEND_WHATSAPP, Tool.SEND_SMS, Tool.CALL, Tool.END_CALL, Tool.TAP_TEXT -> error("handled above")
+            Tool.DRAFT_REPLY, Tool.SEND_WHATSAPP, Tool.SEND_SMS, Tool.CALL, Tool.END_CALL, Tool.TAP_TEXT, Tool.AI_CALL, Tool.TELL_CALLER -> error("handled above")
         }
     }
 }

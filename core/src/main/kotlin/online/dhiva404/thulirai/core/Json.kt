@@ -10,6 +10,16 @@ object Json {
         return value
     }
 
+    fun stringify(v: Any?): String = when (v) {
+        null -> "null"
+        is String -> quote(v)
+        is Boolean, is Int, is Long -> v.toString()
+        is Double -> if (v % 1.0 == 0.0) v.toLong().toString() else v.toString()
+        is Map<*, *> -> v.entries.joinToString(",", "{", "}") { quote(it.key.toString()) + ":" + stringify(it.value) }
+        is Iterable<*> -> v.joinToString(",", "[", "]") { stringify(it) }
+        else -> quote(v.toString())
+    }
+
     fun quote(s: String): String = buildString {
         append('"')
         for (c in s) when (c) {

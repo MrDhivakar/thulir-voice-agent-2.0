@@ -17,7 +17,7 @@ import online.dhiva404.thulirai.App
 
 enum class Screen(val title: String) {
     HOME("THULIR"), HISTORY("History"), HUB("Control"), MODEL("AI model"), SETTINGS("Voice and settings"),
-    PERMISSIONS("Permissions"), CALLS("Call assistant"), MESSAGES("WhatsApp and notifications"),
+    PERMISSIONS("Permissions"), CALLS("Call assistant"), AI_CALLS("AI calls"), AI_CALL_SETTINGS("AI call settings"), COMPAT("Call compatibility"), MESSAGES("WhatsApp and notifications"),
     MEMORY("Memory"), PRIVACY("Privacy"), ABOUT("About")
 }
 
@@ -78,6 +78,9 @@ private fun Root(app: App) {
                 Screen.SETTINGS -> SettingsScreen(app)
                 Screen.PERMISSIONS -> PermissionsScreen(app)
                 Screen.CALLS -> CallScreen(app)
+                Screen.AI_CALLS -> AiCallsScreen(app) { screen = it }
+                Screen.AI_CALL_SETTINGS -> AiCallSettingsScreen(app)
+                Screen.COMPAT -> CompatScreen(app)
                 Screen.MESSAGES -> MessagesScreen(app)
                 Screen.MEMORY -> MemoryScreen(app)
                 Screen.PRIVACY -> PrivacyScreen(app)

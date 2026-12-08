@@ -138,7 +138,7 @@ fun Bubble(fromUser: Boolean, text: String) {
 @Composable
 fun HubScreen(open: (Screen) -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        listOf(Screen.MODEL, Screen.SETTINGS, Screen.PERMISSIONS, Screen.CALLS, Screen.MESSAGES, Screen.MEMORY, Screen.PRIVACY, Screen.ABOUT)
+        listOf(Screen.MODEL, Screen.SETTINGS, Screen.AI_CALLS, Screen.AI_CALL_SETTINGS, Screen.COMPAT, Screen.PERMISSIONS, Screen.CALLS, Screen.MESSAGES, Screen.MEMORY, Screen.PRIVACY, Screen.ABOUT)
             .forEach { screen ->
                 Card(onClick = { open(screen) }, modifier = Modifier.fillMaxWidth()) {
                     Text(screen.title, Modifier.padding(20.dp), style = MaterialTheme.typography.titleMedium)

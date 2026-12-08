@@ -29,6 +29,7 @@ object CommandParser {
         // Dictated text may itself contain words like "don't", so extract it first.
         memory(original, t)?.let { return it }
         reminder(original, t)?.let { return it }
+        if (!isNegated(t)) calls(original, t)?.let { return it }
         messaging(original, t)?.let { return it }
         if (isNegated(t)) return null
 
@@ -88,6 +89,33 @@ object CommandParser {
             return if (page == null) call(Tool.OPEN_SETTINGS) else call(Tool.OPEN_SETTINGS, "page" to page)
         }
         openApp(original)?.let { return it }
+        return null
+    }
+
+    private fun calls(original: String, t: String): ToolCall? {
+        if (t.has("summar|surukk|சுருக்க") && t.has("last|previous|recent|latest|kadaisi|கடைசி") && t.has("\\bai call|call summary|calls? (la|il)?")) {
+            return call(Tool.CALL_SUMMARY)
+        }
+        if (t.has("calls?|கால்|அழைப்பு") && t.has("auto(matic(ally)?)?|thaanaga|thanaga|தானாக") && t.has("answer|attend|pick up|edu|எடு|ஏற்று")) {
+            return call(Tool.AUTO_ANSWER, "state" to if (t.has(OFF)) "off" else "on")
+        }
+        Regex("^(?:please )?(?:tell|inform|let)\\s+(?:the )?caller\\s+(?:that\\s+)?(.+)$", RegexOption.IGNORE_CASE).find(original)?.let {
+            return call(Tool.TELL_CALLER, "message" to it.groupValues[1].trim())
+        }
+        Regex("^(?:the )?caller(?:-?kitta|-?kita|-?ku)?\\s+(.+?)\\s+(?:nu\\s+)?(?:sollu|sollunga)$", RegexOption.IGNORE_CASE).find(original)?.let {
+            return call(Tool.TELL_CALLER, "message" to it.groupValues[1].trim())
+        }
+        if (t.has("(speak|talk) to (the )?caller|collect (their|the) message|take (a |the )?message|caller(-?kitta| kitta) pes|message edu(th)?thuko|message eduthuko")) return call(Tool.ANSWER_WITH_AI)
+        Regex("^(?:please )?(?:call|phone|ring)\\s+(.+?)\\s+(?:and|to)\\s+((?:ask|tell|say|check|inform|let)\\b.*)$", RegexOption.IGNORE_CASE).find(original)?.let {
+            return call(Tool.AI_CALL, "target" to cleanName(it.groupValues[1]).orEmpty(), "goal" to it.groupValues[2].trim())
+        }
+        Regex("^(.+?)(?:-?ku|-?kku)?\\s+call\\s+(?:panni|pannitu|pannittu)\\s+(.+?)\\s+(?:nu\\s+)?(kelu|kelunga|sollu|sollunga)$", RegexOption.IGNORE_CASE).find(original)?.let {
+            val verb = if (it.groupValues[3].startsWith("kel")) "Ask" else "Tell"
+            return call(Tool.AI_CALL, "target" to cleanName(it.groupValues[1]).orEmpty(), "goal" to "$verb: ${it.groupValues[2].trim()}")
+        }
+        Regex("^(?:ai call|call with ai)\\s+(.+)$", RegexOption.IGNORE_CASE).find(original)?.let {
+            return call(Tool.AI_CALL, "target" to cleanName(it.groupValues[1]).orEmpty())
+        }
         return null
     }
 

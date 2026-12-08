@@ -19,6 +19,19 @@ import kotlinx.coroutines.flow.Flow
 @Entity data class NotificationRecord(@PrimaryKey(autoGenerate = true) val id: Long = 0, val app: String, val sender: String, val text: String, val outgoing: Boolean = false, val time: Long = System.currentTimeMillis())
 @Entity data class Reminder(@PrimaryKey(autoGenerate = true) val id: Long = 0, val text: String, val at: Long)
 @Entity data class CallRecord(@PrimaryKey(autoGenerate = true) val id: Long = 0, val number: String, val name: String, val summary: String, val time: Long = System.currentTimeMillis())
+/** Summary and transcript are encrypted with the Android Keystore before they are stored. */
+@Entity data class AiCall(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val number: String,
+    val name: String,
+    val outgoing: Boolean,
+    val startTime: Long,
+    val durationSec: Long,
+    val engine: String,
+    val urgency: String,
+    val summaryEnc: String,
+    val transcriptEnc: String,
+)
 @Entity data class CommandStat(@PrimaryKey val command: String, val uses: Int)
 
 @Dao
@@ -46,14 +59,19 @@ interface ThulirDao {
     @Query("SELECT * FROM CallRecord ORDER BY id DESC LIMIT 100") fun calls(): Flow<List<CallRecord>>
     @Query("DELETE FROM CallRecord") suspend fun clearCalls()
 
+    @Insert suspend fun addAiCall(c: AiCall)
+    @Query("SELECT * FROM AiCall ORDER BY id DESC LIMIT 100") fun aiCalls(): Flow<List<AiCall>>
+    @Query("SELECT * FROM AiCall ORDER BY id DESC LIMIT 1") suspend fun lastAiCall(): AiCall?
+    @Query("DELETE FROM AiCall") suspend fun clearAiCalls()
+
     @Query("SELECT uses FROM CommandStat WHERE command = :command") suspend fun uses(command: String): Int?
     @Upsert suspend fun putStat(s: CommandStat)
     @Query("SELECT * FROM CommandStat ORDER BY uses DESC LIMIT 5") fun topCommands(): Flow<List<CommandStat>>
 }
 
 @Database(
-    entities = [ChatMessage::class, MemoryItem::class, NotificationRecord::class, Reminder::class, CallRecord::class, CommandStat::class],
-    version = 1,
+    entities = [ChatMessage::class, MemoryItem::class, NotificationRecord::class, Reminder::class, CallRecord::class, CommandStat::class, AiCall::class],
+    version = 2,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -61,6 +79,18 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         fun create(context: Context): AppDatabase =
-            Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "thulir.db").build()
+            Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "thulir.db")
+                .addMigrations(MIGRATION_1_2)
+                .build()
+
+        private val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `AiCall` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `number` TEXT NOT NULL, " +
+                        "`name` TEXT NOT NULL, `outgoing` INTEGER NOT NULL, `startTime` INTEGER NOT NULL, `durationSec` INTEGER NOT NULL, " +
+                        "`engine` TEXT NOT NULL, `urgency` TEXT NOT NULL, `summaryEnc` TEXT NOT NULL, `transcriptEnc` TEXT NOT NULL)",
+                )
+            }
+        }
     }
 }

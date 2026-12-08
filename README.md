@@ -1,17 +1,22 @@
 # THULIR AI
 
 A local-first Android voice assistant for Tamil, Tanglish and English. Developed by **Dhiva 404**.
-Package `online.dhiva404.thulirai`, Android 9+ (API 28), arm64.
+Package `online.dhiva404.thulirai`, Android 10+ (API 29; 12-16 targeted), arm64.
+
+Version 1.1 adds an **AI telephony agent**: THULIR can answer calls and place calls and speak on them. Read *AI calling* below before relying on it.
 
 ## Verification status
 
 | Part | Status |
 |---|---|
-| `core` (parsing, safety rules, prompts, dialogue helpers) | Compiled; 14 unit tests pass |
-| Native engine | Compiled on Linux x86_64 against pinned llama.cpp; tool grammar accepted with the Qwen2 vocabulary |
+| `core` (parsing, safety rules, prompts, call engines, VAD, codecs, resampling, mode selection, capability report) | Compiled; **33 unit tests pass** (including call engines with fake audio/sockets) |
+| Native engine | Compiled on Linux x86_64 against pinned llama.cpp; tool grammar **and call-turn grammar** accepted with the Qwen2 vocabulary |
 | JNI glue | Syntax-checked on host |
 | Android app (Kotlin, Compose, Room, manifest, resources) | **Not yet compiled.** The first GitHub Actions run is its first build |
 | Behaviour on a phone, real model inference | **Not yet tested** |
+| Call audio helper, InCallService, background audio processing | **Not compiled, not run on any phone by me.** Adapted from OpenLine, whose author verified it on one Vivo V40 (Android 16) |
+| Gemini Live and OpenAI Realtime clients | Written from the public docs; **never run against the live services** (OpenAI event names and Gemini key header unverified) |
+| Root route | Written, **untested** |
 
 ## Build
 
@@ -38,12 +43,43 @@ Common commands work without a model.
 - `remind me in 10 minutes to drink water`
 - `kaalaila 6 mani alarm vei`
 
+## AI calling
+
+What it does: answers incoming calls after a delay you set (unknown callers, trusted contacts, or both, with the rules in *AI call settings*), speaks a disclosure first, talks to the caller, collects a message and summarises it for you. With your confirmation it can also phone someone and say something for you. Voice commands: "Thulir, answer my calls automatically", "Thulir, call Arun and ask ...", "Thulir, speak to the caller and collect their message", "Thulir, tell the caller I'll call back later", "Thulir, summarize my last AI call".
+
+How the real call audio works. Android gives ordinary apps no access to cellular call audio. The only legitimate route used here (adapted from the MIT-licensed OpenLine project) needs all of:
+
+1. THULIR is the **default phone app** (Android role), so it can answer calls and put them into *background audio processing*.
+2. A one-time **Wireless debugging pairing** on this phone (Developer options). THULIR then starts a small helper process with shell permissions, which holds the `CAPTURE_AUDIO_OUTPUT` permission and moves audio between the call and the app over a loopback socket. After a reboot the helper must be restarted; that needs Wi-Fi once.
+3. Alternatively, **root** (experimental, untested), as an optional adapter.
+
+If any step is missing, the AI does not answer and the phone keeps ringing. Nothing is simulated: no microphone pickup, no Accessibility tricks.
+
+Engines. Online: Gemini Live, OpenAI Realtime, or a custom STT + LLM + TTS cascade (OpenAI-compatible URLs; separate keys), with streaming, voice-activity detection, interruption handling and reconnection. Offline: llama.cpp with Qwen, on-device speech recognition (Android 13+ only) and Android TTS. Modes: Online, Offline, Hybrid. Only Hybrid switches to offline mid-call. API keys are stored encrypted in the Keystore; none is in the code.
+
+Safety. The AI's disclosure is spoken first by the local voice, never by a model. If it cannot be spoken, the call is ended. The caller can only make the AI speak, take a message or end the call; callers cannot trigger phone tools. The AI never calls or answers emergency numbers. Owner controls: Stop AI (immediate), Take over, tell-the-caller, hang up. Audio is never stored. Summaries are kept encrypted; transcripts are kept only if you switch on the consent toggle and the transcript toggle. Calls end at the maximum length. Outgoing AI calls always ask you first.
+
+Limits and honest gaps.
+
+| Item | Status |
+|---|---|
+| Works on any phone | **No.** Needs Android 10+, the default-phone-app role, Wireless debugging and a maker that allows it. Xiaomi, Oppo, Vivo, Realme, Samsung and others restrict background apps and may block parts. Run *Call compatibility* to see your phone's real state |
+| Verified hardware | One Vivo V40 on Android 16, by OpenLine's author. None by me |
+| Offline speech on Android 10-12 | Not available. Use Online mode there |
+| Offline model speed | Slow on phones; a "one moment" phrase covers the gap. Offline Tamil recognition depends on the installed recogniser |
+| Voicemail | An AI-placed call can reach voicemail; the AI would speak to it |
+| Samsung "Text Call" automation (AICallAgent) | Not integrated (device specific, not verifiable here) |
+| Token or billing usage | Not visible to the app; the dashboard shows calls and minutes only |
+| Call recording laws | Your responsibility; transcripts stay off until you consent |
+
+Licences: see `THIRD_PARTY_NOTICES.md` (OpenLine MIT adapted; PocketDaemon and AICallAgent reviewed, not reused; MYRA has no licence, so no code used).
+
 ## What Android limits
 
 | Request | What actually happens |
 |---|---|
-| AI talking with a cellular caller | **Not possible** for a normal app. Alternative: screening, silencing, announcement, disclosed AI text message you send, callback reminder |
-| Call transcription or caller message collection | Not possible on calls. Callers can reply by SMS. The on-phone message taker is for visitors and is not connected to calls |
+| AI talking with a cellular caller | Not possible for a *normal* app. v1.1 does it only through the default-phone-app + paired helper route above. Without that: screening, silencing, announcement, callback reminder |
+| Call transcription or caller message collection | Only on AI-handled calls via the helper route; never on ordinary calls |
 | Sending WhatsApp | Uses the notification's reply action; otherwise opens the chat. Send is pressed only with accessibility enabled and the box matching the approved text; otherwise you press it |
 | Sending SMS | Opens your SMS app prefilled; you press send |
 | Turning Wi-Fi or Bluetooth on/off | Apps may not; THULIR reports status and opens settings |
@@ -59,7 +95,7 @@ Common commands work without a model.
 - The model can only pick from a fixed tool list, enforced by a grammar and re-validated. No shell or code execution.
 - Messages, calls, replies, taps and hang-ups need a fresh, unambiguous yes (expires in 60 s).
 - Notification text is treated as untrusted; its model output is never run as a command.
-- One-time codes are masked. No call or audio recording.
+- One-time codes are masked. No audio is ever recorded or stored.
 - Data is in app-private storage with backups disabled. The database relies on Android's file encryption and is not separately encrypted. The online API key is encrypted with Android Keystore.
 
 ## Layout

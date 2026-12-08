@@ -1,0 +1,113 @@
+package online.dhiva404.thulirai.helper
+
+// Launch strategy adapted from OpenLine's ShellLauncher (MIT); the root route is new and untested.
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.Build
+import android.util.Log
+import org.lsposed.hiddenapibypass.HiddenApiBypass
+import java.util.concurrent.TimeUnit
+
+/**
+ * Starts the privileged call-audio helper. Route 1: this phone's own adbd through Wireless
+ * debugging, which you pair once (shell uid, the way Shizuku works). Route 2: `su`, if you have
+ * root (experimental). Nothing is installed outside the app and no security check is bypassed.
+ */
+object HelperLauncher {
+    private const val TAG = "HelperLauncher"
+    private const val PROC = "thulir_helper"
+    private const val TCP_PORT = 5557
+
+    sealed interface Result {
+        data object Running : Result
+        data object PairingRequired : Result
+        data object NeedsWifi : Result
+        data class Failed(val reason: String) : Result
+    }
+
+    fun isPaired(c: Context) = prefs(c).getBoolean("paired", false)
+
+    fun pair(c: Context, port: Int, code: String) {
+        prepare()
+        check(AdbManager.get(c).pair("127.0.0.1", port, code.trim())) { "pairing rejected" }
+        prefs(c).edit().putBoolean("paired", true).apply()
+    }
+
+    fun rootAvailable(): Boolean = runCatching {
+        val p = ProcessBuilder("su", "-c", "id -u").redirectErrorStream(true).start()
+        val out = p.inputStream.bufferedReader().readText().trim()
+        p.waitFor(3, TimeUnit.SECONDS) && out == "0"
+    }.getOrDefault(false)
+
+    @Synchronized
+    fun ensureRunning(c: Context): Result = launch(c).also { if (it != Result.Running) Log.w(TAG, "helper not running: $it") }
+
+    private fun launch(c: Context): Result {
+        val client = HelperClient(c)
+        if (client.isRunning()) return Result.Running
+        if (!isPaired(c)) return if (prefs(c).getBoolean("useRoot", false) && rootAvailable()) startWithRoot(c, client) else Result.PairingRequired
+        val adb = AdbManager.get(c)
+        return try {
+            prepare()
+            if (!adb.isConnected && !loopback(adb)) {
+                if (!onWifi(c)) return Result.NeedsWifi
+                if (!adb.autoConnect(c, 10_000L)) return Result.Failed("Wireless debugging not reachable. Is it on, with Wi-Fi connected?")
+                tcpMode(c, adb)
+            }
+            client.exit()
+            shell(adb, command(c, client))
+            repeat(30) { if (client.isRunning()) return Result.Running; Thread.sleep(200) }
+            Result.Failed("helper did not start")
+        } catch (e: io.github.muntashirakon.adb.AdbPairingRequiredException) {
+            prefs(c).edit().putBoolean("paired", false).apply(); Result.PairingRequired
+        } catch (e: Exception) {
+            Log.e(TAG, "launch failed", e); runCatching { adb.disconnect() }; Result.Failed(e.message ?: e.toString())
+        }
+    }
+
+    fun enableRoot(c: Context) = prefs(c).edit().putBoolean("useRoot", true).apply()
+
+    private fun startWithRoot(c: Context, client: HelperClient): Result = runCatching {
+        ProcessBuilder("su", "-c", command(c, client)).redirectErrorStream(true).start()
+        repeat(30) { if (client.isRunning()) return Result.Running; Thread.sleep(200) }
+        Result.Failed("root helper did not start")
+    }.getOrElse { Result.Failed(it.message ?: "root failed") }
+
+    private fun command(c: Context, client: HelperClient): String =
+        "pkill -f '^$PROC'; sleep 0.3; CLASSPATH='${c.applicationInfo.sourceDir}' setsid app_process /system/bin --nice-name=$PROC " +
+            "${HelperMain::class.java.name} ${client.port} '${client.token}' ${client.version} </dev/null >/dev/null 2>&1 &"
+
+    private fun loopback(adb: AdbManager) = runCatching {
+        adb.setTimeout(4_000, TimeUnit.MILLISECONDS); adb.connect("127.0.0.1", TCP_PORT)
+    }.getOrDefault(false).also { adb.setTimeout(10_000, TimeUnit.MILLISECONDS) }
+
+    /** Like `adb tcpip`: lets the helper be restarted later on mobile data until the next reboot. */
+    private fun tcpMode(c: Context, adb: AdbManager) {
+        runCatching { shell(adb, "", "tcpip:$TCP_PORT") }
+        runCatching { adb.disconnect() }
+        repeat(10) { Thread.sleep(700); if (loopback(adb)) return }
+        check(adb.isConnected || adb.autoConnect(c, 10_000L)) { "Wireless debugging dropped" }
+    }
+
+    private fun onWifi(c: Context): Boolean {
+        val cm = c.getSystemService(ConnectivityManager::class.java)
+        return cm.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+    }
+
+    private fun shell(adb: AdbManager, cmd: String, service: String = "shell:$cmd"): String {
+        val out = StringBuilder()
+        val stream = adb.openStream(service)
+        try {
+            val buf = ByteArray(4096); val input = stream.openInputStream()
+            while (true) { val n = input.read(buf); if (n < 0) break; out.append(String(buf, 0, n)) }
+        } catch (e: java.io.IOException) {
+            if (!stream.isClosed && e.message?.contains("closed", true) != true) throw e
+        } finally { runCatching { stream.close() } }
+        return out.toString()
+    }
+
+    private fun prepare() { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) HiddenApiBypass.addHiddenApiExemptions("L") }
+    private fun prefs(c: Context) = c.applicationContext.getSharedPreferences("helper", Context.MODE_PRIVATE)
+}
