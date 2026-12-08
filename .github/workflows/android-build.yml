@@ -24,8 +24,13 @@ jobs:
 
       - uses: android-actions/setup-android@v3
 
+      - name: Accept SDK licenses
+        run: yes | sdkmanager --licenses > /dev/null || true
+
       - name: Install SDK, NDK and CMake
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+        run: |
+          set -o pipefail
+          yes | sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1" 2>&1 | grep -v -i "license\|GDK" | tail -40
 
       - uses: gradle/actions/setup-gradle@v4
 
