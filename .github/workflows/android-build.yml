@@ -32,8 +32,9 @@ jobs:
         shell: bash
         run: |
           SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          # 'yes' gets a broken pipe when sdkmanager exits; that is normal, so pipefail is NOT set.
-          yes | "$SDKM" --install "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1" 2>&1 | grep -v -i "license\|GDK" | tail -40
+          # 'shell: bash' turns pipefail on, and 'yes' always dies of a broken pipe, so switch it off.
+          set +o pipefail
+          "$SDKM" --install "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1" 2>&1 | grep -v -i "license\|GDK" | tail -40
           # Verify what the build needs actually exists.
           for d in platforms/android-35 build-tools/35.0.0 ndk/27.2.12479018 cmake/3.22.1; do
             test -d "$ANDROID_HOME/$d" || { echo "MISSING: $d"; exit 1; }
