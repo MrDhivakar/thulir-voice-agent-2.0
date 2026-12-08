@@ -26,18 +26,7 @@ object PromptBuilder {
         language: Language,
         maxTokens: Int,
     ): String {
-        val tools = Tool.entries.joinToString("\n") { t ->
-            "- ${t.id}(${(t.required + t.optional.map { "$it?" }).joinToString()}): ${t.description}"
-        }
-        val system = buildString {
-            append("You are THULIR, a concise voice assistant on an Android phone, made by Dhiva 404.\n")
-            append("Reply with exactly one JSON object.\n")
-            append("To act: {\"tool\":\"name\",\"args\":{\"key\":\"value\"}}\n")
-            append("To talk: {\"reply\":\"text\"}\n")
-            append("Only use these tools:\n$tools\n")
-            append("Never claim you did something unless you call a tool. ${languageRule(language)}")
-            if (memories.isNotEmpty()) append("\nUser facts:\n" + memories.take(10).joinToString("\n") { "- ${it.take(200)}" })
-        }
+        val system = agentSystem(memories, language)
         val head = block("system", system)
         val tail = block("user", userText.take(1500)) + OPEN
         var budget = maxTokens - estimateTokens(head) - estimateTokens(tail)
@@ -49,6 +38,27 @@ object PromptBuilder {
             kept.addFirst(b)
         }
         return head + kept.joinToString("") + tail
+    }
+
+    /** Same instructions as [agent], as chat messages for an OpenAI-compatible API. Notification-derived turns are left out. */
+    fun agentMessages(userText: String, history: List<Turn>, memories: List<String>, language: Language): List<Map<String, String>> =
+        listOf(mapOf("role" to "system", "content" to agentSystem(memories, language))) +
+            history.filterNot { it.external }.takeLast(8).map { mapOf("role" to if (it.fromUser) "user" else "assistant", "content" to it.text.take(600)) } +
+            mapOf("role" to "user", "content" to userText.take(1500))
+
+    fun agentSystem(memories: List<String>, language: Language): String {
+        val tools = Tool.entries.joinToString("\n") { t ->
+            "- ${t.id}(${(t.required + t.optional.map { "$it?" }).joinToString()}): ${t.description}"
+        }
+        return buildString {
+            append("You are THULIR, a concise voice assistant on an Android phone, made by Dhiva 404.\n")
+            append("Reply with exactly one JSON object.\n")
+            append("To act: {\"tool\":\"name\",\"args\":{\"key\":\"value\"}}\n")
+            append("To talk: {\"reply\":\"text\"}\n")
+            append("Only use these tools:\n$tools\n")
+            append("Never claim you did something unless you call a tool. ${languageRule(language)}")
+            if (memories.isNotEmpty()) append("\nUser facts:\n" + memories.take(10).joinToString("\n") { "- ${it.take(200)}" })
+        }
     }
 
     /** Plain-text tasks over untrusted content. Output is never parsed as a tool call. */

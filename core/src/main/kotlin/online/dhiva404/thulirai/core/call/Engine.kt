@@ -225,3 +225,48 @@ class RealtimeEngine(
         }
     }
 }
+
+/**
+ * No AI at all. The disclosure and the owner's script were already spoken. If [stt] exists the engine
+ * listens for one message from the other person, saves it, says [closing] and ends the call; without
+ * [stt] it can only speak and hang up, so no reply is captured.
+ */
+class ScriptEngine(
+    private val stt: SpeechToText?,
+    private val voice: Voice,
+    private val closing: String,
+    private val listenMs: Long = 25_000,
+    private val vad: VadConfig = VadConfig(),
+) : CallEngine {
+    private val frames = Channel<ShortArray>(Channel.UNLIMITED)
+    override val label get() = if (stt != null) "Script + speech-to-text (no AI)" else "Script only (no AI)"
+    override fun feed(frame: ShortArray) { frames.trySend(frame) }
+    override fun instruct(text: String) = Unit
+
+    override suspend fun run(brief: CallBrief, history: List<TranscriptLine>, io: PhoneAudio, cb: EngineCallbacks) = coroutineScope {
+        suspend fun finish() {
+            try { io.play(voice.synthesize(closing)) } catch (e: CancellationException) { throw e } catch (e: Exception) { throw EngineFailure("Speech synthesis failed: ${e.message}", e) }
+            while (io.queuedMs() > 0) delay(100)
+            delay(500)
+            cb.endRequested()
+        }
+        if (stt == null) { delay(1_500); finish(); return@coroutineScope }
+        val detector = UtteranceDetector(vad)
+        val heard = withTimeoutOrNull(listenMs) {
+            var text: String? = null
+            for (frame in frames) {
+                for (event in detector.feed(frame)) if (event is VadEvent.Utterance) {
+                    val t = try { stt.transcribe(event.pcm) } catch (e: CancellationException) { throw e } catch (e: Exception) { throw EngineFailure("Speech recognition failed: ${e.message}", e) }?.trim().orEmpty()
+                    if (t.isNotEmpty()) { text = t; break }
+                }
+                if (text != null) break
+            }
+            text
+        }
+        if (heard != null) {
+            cb.transcript(Role.CALLER, heard)
+            cb.message(CallMessage("", heard, "", "normal"))
+        }
+        finish()
+    }
+}

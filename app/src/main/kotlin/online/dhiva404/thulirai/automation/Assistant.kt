@@ -14,6 +14,7 @@ import online.dhiva404.thulirai.ai.OnlineFallback
 import online.dhiva404.thulirai.call.AgentInCallService
 import online.dhiva404.thulirai.call.CallCapabilities
 import online.dhiva404.thulirai.call.CallSessions
+import online.dhiva404.thulirai.data.OwnerLock
 import online.dhiva404.thulirai.data.Vault
 import online.dhiva404.thulirai.helper.HelperLauncher
 import online.dhiva404.thulirai.core.*
@@ -234,6 +235,19 @@ class Assistant(private val app: App) {
         val settings = app.settings.load()
         val memories = if (settings.memoryEnabled) app.db.dao().memoriesForPrompt().map { it.text } else emptyList()
         var output: String? = null
+        if (settings.onlineEnabled && settings.onlineUrl.isNotBlank()) {
+            // API brain: its reply is only a suggestion; ToolCodec validates it and sensitive tools still ask for a yes.
+            val messages = PromptBuilder.agentMessages(text, history, memories, language)
+            val raw = OnlineFallback.agent(settings.onlineUrl, app.settings.apiKey(), settings.onlineModel, messages)
+            raw.getOrNull()?.let { reply ->
+                return when (val decision = ToolCodec.decode(reply)) {
+                    is Decision.Act -> { handle(decision.call); decision.call.tool != Tool.STOP }
+                    is Decision.Reply -> { say(decision.text); true }
+                    is Decision.Invalid -> { say(if (reply.trimStart().startsWith("{")) language.pick("Sorry, I couldn't work that out. Please rephrase.", "Puriyala, vera maadhiri sollunga.", "புரியவில்லை, வேறு விதமாகச் சொல்லுங்கள்.") else reply.take(600)); true }
+                }
+            }
+            raw.exceptionOrNull()?.let { say(language.pick("The AI service didn't answer: ${it.message?.take(80)}", "AI service badhil sollala: ${it.message?.take(80)}", "AI சேவை பதிலளிக்கவில்லை.")) ; return true }
+        }
         if (app.ai.ensureLoaded(settings.activeModel)) {
             val prompt = PromptBuilder.agent(text, history.takeLast(8), memories, language, app.ai.contextTokens - 300)
             output = app.ai.generate(settings.activeModel, prompt, ToolCodec.grammar(), maxTokens = 260)
@@ -275,6 +289,11 @@ class Assistant(private val app: App) {
         ToolCodec.validate(call)?.let { problem ->
             val missing = call.tool.required.firstOrNull { call[it].isNullOrBlank() }
             if (missing == null) say(problem) else ask(call, missing)
+            return
+        }
+        if (OwnerLock.needsOwner(call.tool) && !OwnerLock.isOwner(app)) {
+            say(language.pick("Please open THULIR and enter your PIN first.", "Mudhalla THULIR open panni PIN enter pannunga.", "முதலில் துளிரைத் திறந்து PIN உள்ளிடவும்."))
+            device.launch(android.content.Intent(app, online.dhiva404.thulirai.ui.MainActivity::class.java), "Enter your THULIR PIN")
             return
         }
         when (call.tool) {
@@ -498,6 +517,9 @@ class Assistant(private val app: App) {
                 }
             }
             Tool.ANSWER_CALL -> device.answerCall(language)
+            Tool.UNLOCK_SCREEN -> device.unlock(language)
+            Tool.PLAY_YOUTUBE -> device.youtube(call["query"]!!, language)
+            Tool.WEB_SEARCH -> device.webSearch(call["query"]!!, language)
             Tool.AUTO_ANSWER -> setAutoAnswer(call["state"] == "on")
             Tool.ANSWER_WITH_AI -> {
                 val ringing = CallSessions.primary?.takeIf { CallSessions.ui.value.ringing }

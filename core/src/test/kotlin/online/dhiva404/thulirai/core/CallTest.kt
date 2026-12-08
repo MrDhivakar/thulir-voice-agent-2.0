@@ -222,6 +222,34 @@ class CallTest {
         assertTrue(cb.lines.contains(Role.AGENT to "Thank you Arun."))
     }
 
+    @Test fun scriptEngineWithoutSttSpeaksClosingAndEnds() = runBlocking {
+        val engine = ScriptEngine(null, object : Voice { override suspend fun synthesize(text: String) = tone(100) }, "Thanks, bye.")
+        val io = FakeIo(); val cb = Cb()
+        val job = launch { engine.run(brief, emptyList(), io, cb) }
+        withTimeout(10_000) { cb.ended.await() }
+        job.cancel()
+        assertEquals(1, io.played.size)
+        assertEquals(null, cb.message)
+    }
+
+    @Test fun scriptEngineWithSttSavesTheMessage() = runBlocking {
+        val engine = ScriptEngine(object : SpeechToText { override suspend fun transcribe(pcm: ShortArray) = "Please call me back" }, object : Voice { override suspend fun synthesize(text: String) = tone(100) }, "Thanks.")
+        val io = FakeIo(); val cb = Cb()
+        val job = launch { engine.run(brief, emptyList(), io, cb) }
+        (frames(quiet(300)) + frames(tone(700)) + frames(quiet(900))).forEach { engine.feed(it) }
+        withTimeout(10_000) { cb.ended.await() }
+        job.cancel()
+        assertEquals("Please call me back", cb.message!!.reason)
+    }
+
+    @Test fun ownerScriptStillStartsWithDisclosure() {
+        for (l in Language.entries) {
+            val g = CallPrompts.greeting(brief.copy(language = l, script = "Leave your name and message after this."))
+            assertTrue(g, g.contains("AI"))
+            assertTrue(g, g.contains("Leave your name"))
+        }
+    }
+
     @Test fun cascadeEngineStopsSpeakingWhenCallerInterrupts() = runBlocking {
         val engine = CascadeEngine("test", object : SpeechToText { override suspend fun transcribe(pcm: ShortArray) = "" },
             object : Brain { override suspend fun respond(brief: CallBrief, history: List<TranscriptLine>, userText: String) = CallTurn("x", "none", null) },

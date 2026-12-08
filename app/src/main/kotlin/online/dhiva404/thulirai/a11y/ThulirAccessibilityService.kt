@@ -24,6 +24,9 @@ class ThulirAccessibilityService : AccessibilityService() {
         "home" -> performGlobalAction(GLOBAL_ACTION_HOME)
         "recents" -> performGlobalAction(GLOBAL_ACTION_RECENTS)
         "notifications" -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
+        "quick_settings" -> performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
+        "screenshot" -> performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT)
+        "lock" -> performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
         "scroll_down" -> scroll(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
         "scroll_up" -> scroll(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
         else -> false
@@ -64,6 +67,25 @@ class ThulirAccessibilityService : AccessibilityService() {
                     val send = root.findAccessibilityNodeInfosByViewId("$packageName:id/send").firstOrNull()
                     if (click(send)) return true
                 }
+            }
+        }
+        return false
+    }
+
+    /**
+     * Best effort: waits for YouTube's results and taps the first item that looks like a video.
+     * YouTube changes its screens often, so this can fail; the caller then asks the user to tap.
+     */
+    suspend fun tapFirstYoutubeResult(): Boolean {
+        repeat(25) {
+            delay(400)
+            val root = rootInActiveWindow
+            if (root?.packageName?.toString() == "com.google.android.youtube") {
+                val video = find(root) { n ->
+                    val d = n.contentDescription?.toString()?.lowercase().orEmpty()
+                    n.isClickable && (d.contains("play video") || (d.contains(" - ") && (d.contains("minutes") || d.contains("seconds"))))
+                }
+                if (video != null && video.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
             }
         }
         return false

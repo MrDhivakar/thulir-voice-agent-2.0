@@ -142,4 +142,17 @@ class CoreTest {
         assertTrue(MemoryPlanner.isGguf("GGUF....".toByteArray()))
         assertFalse(MemoryPlanner.isGguf("PK".toByteArray()))
     }
+
+    @Test fun phoneControlWithoutAi() {
+        fun act(text: String) = CommandParser.parse(text)
+        assertEquals(ToolCall(Tool.SCREEN_ACTION, mapOf("action" to "lock")), act("lock the phone"))
+        assertEquals(ToolCall(Tool.SCREEN_ACTION, mapOf("action" to "lock")), act("screen lock pannu"))
+        assertEquals(ToolCall(Tool.UNLOCK_SCREEN), act("unlock the phone"))
+        assertEquals(ToolCall(Tool.PLAY_YOUTUBE, mapOf("query" to "sai abhyankar song")), act("play sai abhyankar song on youtube"))
+        assertEquals(ToolCall(Tool.PLAY_YOUTUBE, mapOf("query" to "sai abhyankar song")), act("youtube la sai abhyankar song podu"))
+        assertEquals(ToolCall(Tool.SCREEN_ACTION, mapOf("action" to "screenshot")), act("take a screenshot"))
+        assertEquals(ToolCall(Tool.SCREEN_ACTION, mapOf("action" to "scroll_down")), act("scroll down"))
+        assertEquals(ToolCall(Tool.WEB_SEARCH, mapOf("query" to "weather in chennai")), act("search weather in chennai"))
+        assertEquals(ToolCall(Tool.WEB_SEARCH, mapOf("query" to "chennai weather")), act("chennai weather search pannu"))
+    }
 }

@@ -57,14 +57,14 @@ fun HomeScreen(app: App, open: (Screen) -> Unit) {
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         AssistChip(
-            onClick = { open(Screen.MODEL) },
+            onClick = { open(Screen.API) },
             label = {
                 Text(
                     when (val m = model) {
                         is ModelState.Ready -> "Local model ready"
                         is ModelState.Loading -> "Loading model ${(m.progress * 100).toInt()}%"
                         is ModelState.Failed -> m.reason
-                        ModelState.Unloaded -> if (app.ai.models().isEmpty()) "No model: commands only" else "Model idle"
+                        ModelState.Unloaded -> if (app.settings.value.onlineEnabled) "AI: online service" else if (app.ai.models().isEmpty()) "No AI: commands only" else "Model idle"
                     },
                     maxLines = 1,
                 )
@@ -138,7 +138,7 @@ fun Bubble(fromUser: Boolean, text: String) {
 @Composable
 fun HubScreen(open: (Screen) -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        listOf(Screen.MODEL, Screen.SETTINGS, Screen.AI_CALLS, Screen.AI_CALL_SETTINGS, Screen.COMPAT, Screen.PERMISSIONS, Screen.CALLS, Screen.MESSAGES, Screen.MEMORY, Screen.PRIVACY, Screen.ABOUT)
+        listOf(Screen.API, Screen.SETTINGS, Screen.AI_CALLS, Screen.AI_CALL_SETTINGS, Screen.COMPAT, Screen.PERMISSIONS, Screen.CALLS, Screen.MESSAGES, Screen.MEMORY, Screen.PRIVACY, Screen.ABOUT)
             .forEach { screen ->
                 Card(onClick = { open(screen) }, modifier = Modifier.fillMaxWidth()) {
                     Text(screen.title, Modifier.padding(20.dp), style = MaterialTheme.typography.titleMedium)

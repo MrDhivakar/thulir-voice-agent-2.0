@@ -41,7 +41,7 @@ class DeviceActions(private val app: App) {
      * Android blocks activity starts from the background. In that case a
      * notification is posted for the user to tap instead of failing silently.
      */
-    fun launch(intent: Intent, label: String): Launch {
+    fun launch(intent: Intent, label: String, fullScreen: Boolean = false): Launch {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val service = ThulirAccessibilityService.instance
         if (app.visible || service != null) {
@@ -55,7 +55,8 @@ class DeviceActions(private val app: App) {
                 label.hashCode(),
                 NotificationCompat.Builder(app, App.CHANNEL_ALERTS).setSmallIcon(R.drawable.ic_leaf)
                     .setContentTitle("Tap to continue").setContentText(label)
-                    .setContentIntent(pending).setAutoCancel(true).build(),
+                    .setContentIntent(pending).setAutoCancel(true)
+                    .apply { if (fullScreen) { setFullScreenIntent(pending, true); setPriority(NotificationCompat.PRIORITY_HIGH) } }.build(),
             )
             Launch.NEEDS_TAP
         } catch (e: SecurityException) {
@@ -68,6 +69,28 @@ class DeviceActions(private val app: App) {
         Launch.NEEDS_TAP -> language.pick("Tap my notification to continue.", "En notification-a tap pannunga.", "என் அறிவிப்பைத் தட்டுங்கள்.")
         Launch.FAILED -> language.pick("I couldn't open that on this device.", "Idhu indha phone-la open aagala.", "இதைத் திறக்க முடியவில்லை.")
     }
+
+    fun webSearch(query: String, language: Language): String {
+        val intent = Intent(Intent.ACTION_WEB_SEARCH).putExtra(android.app.SearchManager.QUERY, query.take(200))
+        return report(launch(intent, "Search: ${query.take(40)}"), language.pick("Searching.", "Thedren.", "தேடுகிறேன்."), language)
+    }
+
+    /** Opens the YouTube app's search results. Starting the first video needs one tap; THULIR does not tap it for you. */
+    suspend fun youtube(query: String, language: Language): String {
+        val intent = Intent(Intent.ACTION_SEARCH).setPackage("com.google.android.youtube").putExtra(android.app.SearchManager.QUERY, query.take(200))
+        var r = launch(intent, "YouTube: ${query.take(40)}")
+        if (r == Launch.FAILED) r = launch(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(query.take(200)))), "YouTube: ${query.take(40)}")
+        val service = ThulirAccessibilityService.instance
+        if (r == Launch.STARTED && service != null && service.tapFirstYoutubeResult()) {
+            return language.pick("Playing $query on YouTube.", "YouTube-la $query play pannuren.", "YouTube-ல் $query இயக்குகிறேன்.")
+        }
+        return report(r, language.pick("Opened YouTube results for $query. Tap the song to play.", "YouTube-la $query thedi kaattitten. Paatta tap pannunga.", "YouTube-ல் $query தேடினேன். பாட்டைத் தட்டுங்கள்."), language)
+    }
+
+    /** Android never lets an app unlock the phone. This wakes the screen and shows the system PIN/fingerprint prompt for the owner. */
+    fun unlock(language: Language): String =
+        report(launch(Intent(app, online.dhiva404.thulirai.ui.UnlockActivity::class.java), "Unlock your phone", fullScreen = true),
+            language.pick("Please unlock with your fingerprint or PIN.", "Fingerprint illa PIN-la unlock pannunga.", "கைரேகை அல்லது PIN மூலம் திறக்கவும்."), language)
 
     private fun done(language: Language) = language.pick("Done.", "Aachu.", "ஆச்சு.")
 
@@ -234,11 +257,22 @@ class DeviceActions(private val app: App) {
     fun smsIntent(number: String, body: String): Intent =
         Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", number, null)).putExtra("sms_body", body)
 
-    fun sms(number: String, body: String, language: Language) = report(
-        launch(smsIntent(number, body), "Send SMS"),
-        language.pick("The message is ready. Press send in your SMS app.", "Message ready. SMS app-la send press pannunga.", "செய்தி தயார். அனுப்பு அழுத்தவும்."),
-        language,
-    )
+    /** With the SMS permission the approved text is sent directly (no tap); otherwise the SMS app opens with it ready. */
+    @SuppressLint("MissingPermission")
+    fun sms(number: String, body: String, language: Language): String {
+        if (granted(Manifest.permission.SEND_SMS)) {
+            val sent = runCatching {
+                val manager = app.getSystemService(android.telephony.SmsManager::class.java)
+                manager.sendMultipartTextMessage(number, null, manager.divideMessage(body), null, null)
+            }.isSuccess
+            if (sent) return language.pick("SMS sent.", "SMS anuppitten.", "SMS அனுப்பினேன்.")
+        }
+        return report(
+            launch(smsIntent(number, body), "Send SMS"),
+            language.pick("The message is ready. Press send in your SMS app.", "Message ready. SMS app-la send press pannunga.", "செய்தி தயார். அனுப்பு அழுத்தவும்."),
+            language,
+        )
+    }
 
     /** Opens the chat for [number]; presses Send only through the opted-in accessibility service. */
     suspend fun whatsapp(number: String, message: String, countryCode: String, language: Language): String {

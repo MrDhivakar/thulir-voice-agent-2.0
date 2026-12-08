@@ -17,7 +17,7 @@ import online.dhiva404.thulirai.App
 
 enum class Screen(val title: String) {
     HOME("THULIR"), HISTORY("History"), HUB("Control"), MODEL("AI model"), SETTINGS("Voice and settings"),
-    PERMISSIONS("Permissions"), CALLS("Call assistant"), AI_CALLS("AI calls"), AI_CALL_SETTINGS("AI call settings"), COMPAT("Call compatibility"), MESSAGES("WhatsApp and notifications"),
+    PERMISSIONS("Permissions"), CALLS("Call assistant"), API("AI connection"), AI_CALLS("AI calls"), AI_CALL_SETTINGS("AI call settings"), COMPAT("Call compatibility"), MESSAGES("WhatsApp and notifications"),
     MEMORY("Memory"), PRIVACY("Privacy"), ABOUT("About")
 }
 
@@ -44,6 +44,14 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Root(app: App) {
+    var owner by remember { mutableStateOf(online.dhiva404.thulirai.data.OwnerLock.isOwner(app)) }
+    LaunchedEffect(Unit) { while (true) { owner = online.dhiva404.thulirai.data.OwnerLock.isOwner(app); kotlinx.coroutines.delay(1000) } }
+    if (!owner) PinGate { owner = true } else RootContent(app)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RootContent(app: App) {
     var screen by rememberSaveable { mutableStateOf(Screen.HOME) }
     val tabs = listOf(
         Triple(Screen.HOME, "Assistant", Icons.Filled.Mic),
@@ -75,6 +83,7 @@ private fun Root(app: App) {
                 Screen.HISTORY -> HistoryScreen(app)
                 Screen.HUB -> HubScreen { screen = it }
                 Screen.MODEL -> ModelScreen(app)
+                Screen.API -> ApiScreen(app) { screen = it }
                 Screen.SETTINGS -> SettingsScreen(app)
                 Screen.PERMISSIONS -> PermissionsScreen(app)
                 Screen.CALLS -> CallScreen(app)

@@ -23,6 +23,8 @@ import online.dhiva404.thulirai.core.call.OnlineProvider
 import online.dhiva404.thulirai.core.call.OpenAiRealtimeCodec
 import online.dhiva404.thulirai.core.call.RealtimeEngine
 import online.dhiva404.thulirai.core.call.RealtimeSettings
+import online.dhiva404.thulirai.core.call.ScriptEngine
+import online.dhiva404.thulirai.core.pick
 import online.dhiva404.thulirai.core.call.TranscriptLine
 import online.dhiva404.thulirai.data.Settings
 
@@ -51,6 +53,13 @@ class EngineFactory(private val app: App) {
     )
 
     fun voice(language: Language, s: Settings): LocalVoice = (localVoice ?: LocalVoice(app, language, s.callVoiceName).also { localVoice = it })
+
+    /** The no-AI engine: owner's script, optional offline speech-to-text for one reply. */
+    fun script(brief: CallBrief, s: Settings): CallEngine = ScriptEngine(
+        stt = if (LocalStt.available(app)) LocalStt(app, if (s.callLanguage == "ta") "ta-IN" else "en-IN") else null,
+        voice = voice(brief.language, s),
+        closing = brief.language.pick("Thank you. Goodbye.", "Nandri. Bye.", "நன்றி. வணக்கம்."),
+    )
 
     suspend fun build(choice: EngineChoice, s: Settings, brief: CallBrief): CallEngine = when (choice) {
         is EngineChoice.Online -> when (choice.provider) {

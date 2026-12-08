@@ -16,6 +16,8 @@ data class CallBrief(
     /** Facts the owner allows the assistant to share. */
     val notes: String = "",
     val language: Language = Language.ENGLISH,
+    /** Owner-written line spoken to incoming callers right after the AI disclosure; empty uses the standard greeting. */
+    val script: String = "",
 )
 
 data class TranscriptLine(val role: Role, val text: String, val time: Long = System.currentTimeMillis())
@@ -30,7 +32,11 @@ data class CallMessage(
 object CallPrompts {
     /** Spoken before any AI engine starts, so the disclosure never depends on a model. */
     fun greeting(b: CallBrief): String = when (b.direction) {
-        Direction.INCOMING -> b.language.pick(
+        Direction.INCOMING -> if (b.script.isNotBlank()) b.language.pick(
+            "Hello, this is THULIR AI, an automated assistant. ",
+            "Vanakkam, naan THULIR AI, oru automated assistant. ",
+            "வணக்கம், நான் துளிர் AI, ஒரு தானியங்கி உதவியாளர். ",
+        ) + b.script.trim().take(400) else b.language.pick(
             "Hello! I'm THULIR AI, a virtual assistant. ${b.ownerName} is currently unavailable. How can I help you?",
             "Vanakkam! Naan THULIR AI, oru virtual assistant. ${b.ownerName} ippo available illa. Naan eppadi udhavalam?",
             "வணக்கம்! நான் துளிர் AI, ஒரு மெய்நிகர் உதவியாளர். ${b.ownerName} இப்போது இல்லை. எப்படி உதவலாம்?",

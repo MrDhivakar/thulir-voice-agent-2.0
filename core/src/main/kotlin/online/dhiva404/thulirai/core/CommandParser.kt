@@ -75,6 +75,7 @@ object CommandParser {
         }
         dial(original, t)?.let { return it }
 
+        youtube(original)?.let { return it }
         if (t.has("\\b(camera|selfie)\\b|கேமரா") && !t.has("settings")) return call(Tool.OPEN_CAMERA)
         if (t.has("\\b(next|aduth?a)\\b.*(song|track|paatu|pattu)|அடுத்த பாட")) return call(Tool.MEDIA, "action" to "next")
         if (t.has("\\b(previous|munn?adi|pazhaya)\\b.*(song|track|paatu|pattu)|முந்தைய பாட")) return call(Tool.MEDIA, "action" to "previous")
@@ -238,8 +239,27 @@ object CommandParser {
         return null
     }
 
+    private fun youtube(original: String): ToolCall? {
+        for (p in listOf(
+            "^(?:please )?(?:play|put on)\\s+(.+?)\\s+(?:on|in)\\s+(?:you ?tube|யூடியூப்)$",
+            "^(?:you ?tube)(?:-?la| la| il)?\\s+(.+?)\\s+(?:play pannu|play pannunga|podu|poodu|pottu kaattu)$",
+            "^(.+?)\\s+(?:you ?tube)(?:-?la| la)\\s+(?:play pannu|play pannunga|podu|poodu)$",
+        )) Regex(p, RegexOption.IGNORE_CASE).find(original)?.let { return call(Tool.PLAY_YOUTUBE, "query" to it.groupValues[1].trim()) }
+        return null
+    }
+
     private fun screen(original: String, t: String): ToolCall? {
+        if (t.has("\\bunlock\\b|(wake|turn on|switch on) (up )?(the )?(phone|screen|mobile)|screen (on|wake)( pannu)?|screen-?a (on|ezhuppu)|அன்லாக்")) return call(Tool.UNLOCK_SCREEN)
+        Regex("^(?:please )?(?:search|google)(?: for| about)?\\s+(.+)$", RegexOption.IGNORE_CASE).find(original)?.let {
+            return call(Tool.WEB_SEARCH, "query" to it.groupValues[1].trim())
+        }
+        Regex("^(.+?)\\s+(?:search pannu|search pannunga|thedu|theduga|தேடு)$", RegexOption.IGNORE_CASE).find(original)?.let {
+            return call(Tool.WEB_SEARCH, "query" to it.groupValues[1].trim())
+        }
         val action = when {
+            t.has("lock (the |my )?(phone|screen|mobile)|(phone|screen|mobile)[- ]?(a |ai )?lock( pannu| pannunga)?|லாக் பண்ணு") -> "lock"
+            t.has("screen ?shot|ஸ்கிரீன்ஷாட்") -> "screenshot"
+            t.has("quick settings") -> "quick_settings"
             t.matches(Regex("(go )?back( po| pannu)?|பின்னாடி போ")) -> "back"
             t.matches(Regex("(go )?(to )?home( screen)?( po)?|ஹோம் போ")) -> "home"
             t.has("recent apps") -> "recents"

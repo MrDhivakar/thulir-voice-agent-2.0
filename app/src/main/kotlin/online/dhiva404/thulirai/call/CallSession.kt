@@ -101,9 +101,14 @@ class CallSession(private val app: App, private val call: Call, private val outg
     }
 
     private suspend fun runEngines(audio: CallAudioLink) {
+        if (settings.scriptOnly) return runScript(audio)
         var choice = ModeSelector.choose(factory.facts(settings))
         while (!ended && !handedOver) {
-            if (choice is EngineChoice.Unavailable) return failAfterGreeting(choice.reason)
+            if (choice is EngineChoice.Unavailable) {
+                // No AI is reachable: still say the owner's message instead of leaving the caller hanging.
+                if (settings.callScript.isNotBlank() || outgoing) return runScript(audio, "No AI available (${choice.reason})")
+                return failAfterGreeting(choice.reason)
+            }
             val e = try { factory.build(choice, settings, brief) } catch (x: Exception) { return failAfterGreeting(x.message ?: "engine unavailable") }
             engine = e; engineLabel = e.label; if (choice == EngineChoice.Offline) offlineUsed = true
             CallSessions.update { it.copy(engine = e.label) }
@@ -118,6 +123,13 @@ class CallSession(private val app: App, private val call: Call, private val outg
                 choice = next
             }
         }
+    }
+
+    private suspend fun runScript(audio: CallAudioLink, note: String = "") {
+        val e = factory.script(brief, settings)
+        engine = e; engineLabel = e.label
+        CallSessions.update { it.copy(engine = e.label, note = note.ifBlank { it.note }) }
+        try { e.run(brief, lines.toList(), audio, callbacks) } catch (x: CancellationException) { throw x } catch (x: EngineFailure) { failAfterGreeting(x.message ?: "script failed") }
     }
 
     private suspend fun failAfterGreeting(reason: String) {
@@ -236,6 +248,7 @@ class CallSession(private val app: App, private val call: Call, private val outg
             ownerName = settings.ownerName.ifBlank { "the phone's owner" },
             remoteName = lookupName(number) ?: "", remoteNumber = number,
             goal = goal, notes = settings.callNotes, language = language,
+            script = if (outgoing) "" else settings.callScript,
         )
     }
 

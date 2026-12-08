@@ -58,7 +58,7 @@ data class Settings(
     val callLanguage: String = "auto",
     val geminiModel: String = "gemini-3.8-live",
     val geminiVoice: String = "Kore",
-    val openAiModel: String = "gpt-realtime-2.1",
+    val openAiModel: String = "gpt-realtime",
     val openAiVoice: String = "marin",
     val cascadeSttUrl: String = "https://api.openai.com/v1/audio/transcriptions",
     val cascadeSttModel: String = "gpt-4o-transcribe",
@@ -72,6 +72,10 @@ data class Settings(
     /** Owner confirmed they may transcribe calls under local law. Transcripts are never kept without it. */
     val transcriptConsent: Boolean = false,
     val saveTranscripts: Boolean = false,
+    /** Said to incoming callers right after the AI disclosure. Also used when no AI engine is available. */
+    val callScript: String = "",
+    /** Never use AI on calls: only the script is spoken (and one reply is noted if offline speech recognition exists). */
+    val scriptOnly: Boolean = false,
 ) {
     fun autoAnswerConfig() = AutoAnswerConfig(autoAnswer, autoAnswerDelay, unknownCallers, trustedCallers, trustedNumbers, maxCallSeconds)
 }
@@ -124,6 +128,8 @@ private object Keys {
     val liveTranscript = booleanPreferencesKey("liveTranscript")
     val transcriptConsent = booleanPreferencesKey("transcriptConsent")
     val saveTranscripts = booleanPreferencesKey("saveTranscripts")
+    val callScript = stringPreferencesKey("callScript")
+    val scriptOnly = booleanPreferencesKey("scriptOnly")
 }
 
 private inline fun <reified E : Enum<E>> Preferences.enum(key: Preferences.Key<String>, default: E): E =
@@ -177,6 +183,8 @@ private fun Preferences.toSettings(): Settings {
         liveTranscript = this[Keys.liveTranscript] ?: d.liveTranscript,
         transcriptConsent = this[Keys.transcriptConsent] ?: d.transcriptConsent,
         saveTranscripts = this[Keys.saveTranscripts] ?: d.saveTranscripts,
+        callScript = this[Keys.callScript] ?: d.callScript,
+        scriptOnly = this[Keys.scriptOnly] ?: d.scriptOnly,
     )
 }
 
@@ -204,6 +212,7 @@ private fun MutablePreferences.write(s: Settings) {
     this[Keys.cascadeTtsVoice] = s.cascadeTtsVoice; this[Keys.callVoiceName] = s.callVoiceName
     this[Keys.liveTranscript] = s.liveTranscript; this[Keys.transcriptConsent] = s.transcriptConsent
     this[Keys.saveTranscripts] = s.saveTranscripts && s.transcriptConsent
+    this[Keys.callScript] = s.callScript; this[Keys.scriptOnly] = s.scriptOnly
 }
 
 class SettingsStore(private val context: Context, private val scope: CoroutineScope) {

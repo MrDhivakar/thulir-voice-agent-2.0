@@ -8,7 +8,9 @@ import android.os.Build
 import android.provider.Settings as AndroidSettings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -43,6 +45,13 @@ private fun <T> Choice(label: String, options: List<Pair<T, String>>, selected: 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             options.forEach { (value, name) -> FilterChip(selected == value, { onPick(value) }, { Text(name) }) }
         }
+    }
+}
+
+@Composable
+private fun VoiceChips(options: List<String>, selected: String, onPick: (String) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { v -> FilterChip(selected.equals(v, true), { onPick(v) }, { Text(v) }) }
     }
 }
 
@@ -135,8 +144,29 @@ fun AiCallSettingsScreen(app: App) {
             Field("Your name (spoken to callers)", s.ownerName) { v -> app.settings.update { it.copy(ownerName = v) } }
             Field("Facts the AI may share (notes)", s.callNotes, hint = "Only this is shared. Never put secrets here.") { v -> app.settings.update { it.copy(callNotes = v.take(800)) } }
             Choice("Language", listOf("auto" to "Auto", "en" to "English", "ta" to "Tamil", "tanglish" to "Tanglish"), s.callLanguage) { v -> app.settings.update { it.copy(callLanguage = v) } }
-            Field("Voice name (offline voice)", s.callVoiceName, hint = "Installed voices: ${app.speaker.voices().take(4).joinToString().ifBlank { "none found" }}") { v -> app.settings.update { it.copy(callVoiceName = v) } }
             Hint("The AI always tells the caller it is an AI before anything else, using the local voice.")
+        }
+        Section("No AI: say my message") {
+            Field("What callers hear (after the AI disclosure) - notes", s.callScript, hint = "Example: Dhivakar can't take your call. Please say your name and message after this.") { v -> app.settings.update { it.copy(callScript = v.take(400)) } }
+            Toggle("Never use AI on calls", s.scriptOnly, "Only this message is spoken. With Android 13+ and an offline speech pack one reply is noted; otherwise the call ends after the message. Also used automatically when no AI is reachable.") { v -> app.settings.update { it.copy(scriptOnly = v) } }
+            Hint("For \"Thulir, call Arun and say I'll be late\", the AI says it if one is connected; without AI the same words are spoken as text-to-speech.")
+        }
+        Section("Voice") {
+            var menu by remember { mutableStateOf(false) }
+            var voices by remember { mutableStateOf(emptyList<String>()) }
+            Text("Phone voice (used with no AI and offline, and for the AI disclosure)")
+            Box {
+                OutlinedButton({ voices = app.speaker.voices(); menu = true }) { Text(s.callVoiceName.ifEmpty { "System default voice" }) }
+                DropdownMenu(menu, { menu = false }) {
+                    (listOf("") + voices).forEach { v -> DropdownMenuItem({ Text(v.ifEmpty { "System default" }) }, { app.settings.update { it.copy(callVoiceName = v) }; menu = false }) }
+                }
+            }
+            Button({ app.scope.launch { app.speaker.speak("Hello, this is THULIR AI. Vanakkam, naan THULIR AI.", 1f, s.callVoiceName) } }) { Text("Preview this voice") }
+            Text("Gemini Live voice")
+            VoiceChips(listOf("Kore", "Aoede", "Leda", "Zephyr", "Puck", "Charon", "Fenrir", "Orus"), s.geminiVoice) { v -> app.settings.update { it.copy(geminiVoice = v) } }
+            Text("OpenAI Realtime voice")
+            VoiceChips(listOf("marin", "cedar", "coral", "shimmer", "sage", "verse", "alloy", "ash", "ballad", "echo"), s.openAiVoice) { v -> app.settings.update { it.copy(openAiVoice = v) } }
+            Hint("Android and the AI providers do not label voices as male or female, so I can't promise which is which. Listen to each in a test call and pick the one you like. OpenAI recommends marin and cedar as its best-sounding voices. The online voices (Gemini, OpenAI) sound most like a real person; the phone voice is more robotic.")
         }
         Section("Answering rules") {
             Choice("Unknown callers", listOf(UnknownCallers.ANSWER_WITH_AI to "AI answers", UnknownCallers.LET_RING to "Keep ringing"), s.unknownCallers) { v -> app.settings.update { it.copy(unknownCallers = v) } }
@@ -161,12 +191,10 @@ fun AiCallSettingsScreen(app: App) {
         }
         Section("Gemini Live") {
             Field("Model", s.geminiModel) { v -> app.settings.update { it.copy(geminiModel = v) } }
-            Field("Voice", s.geminiVoice) { v -> app.settings.update { it.copy(geminiVoice = v) } }
             Field("API key${if ("gemini" in keys) " (saved)" else ""}", "", secret = true) { saveKey("gemini", it) }
         }
         Section("OpenAI Realtime") {
             Field("Model", s.openAiModel) { v -> app.settings.update { it.copy(openAiModel = v) } }
-            Field("Voice", s.openAiVoice) { v -> app.settings.update { it.copy(openAiVoice = v) } }
             Field("API key${if ("openai" in keys) " (saved)" else ""}", "", secret = true) { saveKey("openai", it) }
         }
         Section("Custom STT + LLM + TTS") {
@@ -221,6 +249,13 @@ fun CompatScreen(app: App) {
                 }
             }
             Button({ refresh() }) { Text("Check again") }
+        }
+        Section("If Android says \"App was denied access\"") {
+            Text("Android blocks sensitive permissions (phone app, notification access, accessibility) for apps installed from a file. Open App info, tap the three dots at the top right, choose \"Allow restricted settings\", confirm with your PIN, then come back and try again.")
+            Hint("The three dots only appear after Android has shown the denied message once. On Xiaomi: Settings > Apps > Manage apps > THULIR AI > three dots.")
+            Button({
+                context.startActivity(Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }) { Text("Open App info") }
         }
         Section("Set up") {
             Text("1. Make THULIR your phone app")

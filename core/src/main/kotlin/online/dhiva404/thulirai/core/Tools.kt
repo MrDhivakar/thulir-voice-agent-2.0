@@ -32,7 +32,10 @@ enum class Tool(
     ANSWER_CALL("answer_call", "Answer the ringing call"),
     END_CALL("end_call", "Reject or end the current call", sensitive = true),
     FIND_CONTACT("find_contact", "Look up a contact", listOf("name")),
-    SCREEN_ACTION("screen_action", "Accessibility action: back, home, recents, notifications, scroll_down, scroll_up", listOf("action")),
+    SCREEN_ACTION("screen_action", "Accessibility action: back, home, recents, notifications, quick_settings, screenshot, lock, scroll_down, scroll_up", listOf("action")),
+    UNLOCK_SCREEN("unlock_screen", "Wake the screen and ask the owner to unlock it (the owner must authenticate)"),
+    PLAY_YOUTUBE("play_youtube", "Open YouTube search results for a song or video", listOf("query")),
+    WEB_SEARCH("web_search", "Search the web in the browser", listOf("query")),
     TAP_TEXT("tap_text", "Tap a visible button by its label", listOf("label"), sensitive = true),
     REMEMBER("remember", "Save a memory the user asked to keep", listOf("text")),
     RECALL("recall", "List saved memories"),
@@ -67,7 +70,7 @@ object ToolCodec {
     )
     private val actions = mapOf(
         Tool.MEDIA to setOf("play", "pause", "next", "previous"),
-        Tool.SCREEN_ACTION to setOf("back", "home", "recents", "notifications", "scroll_down", "scroll_up"),
+        Tool.SCREEN_ACTION to setOf("back", "home", "recents", "notifications", "quick_settings", "screenshot", "lock", "scroll_down", "scroll_up"),
     )
 
     /** Returns null when [call] is well formed, else why it is not. */

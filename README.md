@@ -9,7 +9,7 @@ Version 1.1 adds an **AI telephony agent**: THULIR can answer calls and place ca
 
 | Part | Status |
 |---|---|
-| `core` (parsing, safety rules, prompts, call engines, VAD, codecs, resampling, mode selection, capability report) | Compiled; **33 unit tests pass** (including call engines with fake audio/sockets) |
+| `core` (parsing, safety rules, prompts, call engines, VAD, codecs, resampling, mode selection, capability report) | Compiled; **37 unit tests pass** (including call engines with fake audio/sockets) |
 | Native engine | Compiled on Linux x86_64 against pinned llama.cpp; tool grammar **and call-turn grammar** accepted with the Qwen2 vocabulary |
 | JNI glue | Syntax-checked on host |
 | Android app (Kotlin, Compose, Room, manifest, resources) | **Not yet compiled.** The first GitHub Actions run is its first build |
@@ -42,6 +42,15 @@ Common commands work without a model.
 - `amma ku call pannu`
 - `remind me in 10 minutes to drink water`
 - `kaalaila 6 mani alarm vei`
+
+## AI connection and no-AI control (v1.2)
+
+- **No model download needed.** *Control > AI connection*: choose OpenAI, Gemini (OpenAI-compatible URL), OpenRouter, Groq or any OpenAI-compatible URL, paste the key (stored encrypted) and a model name, Save, Test. The AI only *suggests* an action; it is validated against the fixed tool list and sensitive actions still ask for your yes. The offline model screen is kept under *Advanced*.
+- **Without any AI** these work offline: flashlight, volume, alarms, reminders, calls, messages, open apps, back/home/recents, notifications panel, quick settings, scroll, **lock screen** and **screenshot** (both need the Accessibility service), **web search**, read notifications.
+- **Unlock:** Android does not let any app unlock the phone. "Thulir, unlock" wakes the screen and shows Android's own PIN/fingerprint prompt; you still authenticate. For hands-free use set up Android's Smart Lock / Extend Unlock.
+- **Calls without AI:** write a message in *AI call settings > No AI*. After the spoken AI disclosure it plays your message; with Android 13+ offline speech it also notes one reply. It is used when you switch AI off or when no AI is reachable. "Call X and say ..." speaks your words as text-to-speech when no AI is connected.
+- **Voices:** phone voice picker with preview; Gemini and OpenAI voice pickers. No vendor labels voices male/female, so listen and choose.
+- **Restricted settings:** Android blocks phone-app/notification/accessibility permissions for apps installed from a file until you open App info > three dots > *Allow restricted settings*. The compatibility screen explains it.
 
 ## AI calling
 

@@ -144,9 +144,6 @@ fun SettingsScreen(app: App) {
     val s by app.settings.flow.collectAsStateWithLifecycle()
     var voices by remember { mutableStateOf(emptyList<String>()) }
     var voiceMenu by remember { mutableStateOf(false) }
-    var url by remember(s.onlineUrl) { mutableStateOf(s.onlineUrl) }
-    var model by remember(s.onlineModel) { mutableStateOf(s.onlineModel) }
-    var key by remember { mutableStateOf("") }
     Page {
         Section("Speech input") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -184,21 +181,8 @@ fun SettingsScreen(app: App) {
             }
             Hint("Tap the microphone while THULIR is speaking to interrupt.")
         }
-        Section("Online fallback (optional)") {
-            Toggle("Use when no local model can answer", s.onlineEnabled, "Sends your current sentence to the server below. Off by default.") { v ->
-                app.settings.update { it.copy(onlineEnabled = v) }
-            }
-            if (s.onlineEnabled) {
-                OutlinedTextField(url, { url = it }, label = { Text("https://…/v1/chat/completions") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                OutlinedTextField(model, { model = it }, label = { Text("Model name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                OutlinedTextField(key, { key = it }, label = { Text("API key (stored encrypted)") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
-                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
-                Button({
-                    app.settings.update { it.copy(onlineUrl = url.trim(), onlineModel = model.trim()) }
-                    if (key.isNotBlank()) app.settings.setApiKey(key.trim())
-                    key = ""
-                }) { Text("Save") }
-            }
+        Section("AI service") {
+            Hint("Moved to Control > AI connection.")
         }
         Section("Background") {
             OutlinedButton({
@@ -222,6 +206,7 @@ fun PermissionsScreen(app: App) {
         if (Build.VERSION.SDK_INT >= 33) add(Triple(Manifest.permission.POST_NOTIFICATIONS, "Notifications", "Reminders, call alerts, listening status"))
         add(Triple(Manifest.permission.READ_CONTACTS, "Contacts", "Find people by name"))
         add(Triple(Manifest.permission.CALL_PHONE, "Phone calls", "Dial after you confirm"))
+        add(Triple(Manifest.permission.SEND_SMS, "Send SMS", "Send an approved text directly, no tap"))
         add(Triple(Manifest.permission.ANSWER_PHONE_CALLS, "Answer calls", "Answer or end calls on request"))
         if (Build.VERSION.SDK_INT >= 31) add(Triple(Manifest.permission.BLUETOOTH_CONNECT, "Nearby devices", "Report Bluetooth status"))
     }
@@ -445,9 +430,10 @@ fun PrivacyScreen(app: App) {
             Text("THULIR has no account, no server of its own, no ads and no analytics.")
             Text("The language model runs on this phone. Conversations, memories, notes, call log and settings stay in private app storage and are excluded from backups.")
             Text("Speech recognition and speech output are provided by your phone's installed services, which may use the network under their own policies.")
-            Text("Data leaves the phone only when you approve a message or call, or if you turn on the online fallback.")
+            Text("Data leaves the phone only when you approve a message or call, or if you connect an AI service or an online call provider.")
             Text("No audio or call is ever recorded. AI calls are summarised; summaries (and transcripts, only if you consent and enable it) are encrypted with the Android Keystore.")
         }
+        OwnerPinSection(app)
         Section("Your controls") {
             Toggle("Save conversation history", s.saveHistory) { v -> app.settings.update { it.copy(saveHistory = v) } }
             Hint("Online fallback: ${if (s.onlineEnabled) "ON" else "off"}")
