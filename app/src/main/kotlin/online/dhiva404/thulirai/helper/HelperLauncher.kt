@@ -58,13 +58,34 @@ object HelperLauncher {
             }
             client.exit()
             val out = shell(adb, command(c, client))
-            repeat(75) { if (client.isRunning()) return Result.Running; Thread.sleep(200) }
+            repeat(40) { if (client.isRunning()) return Result.Running; Thread.sleep(200) }
+            // Detached launch died (some phones kill it when the shell closes). The helper runs fine in the
+            // foreground, so keep one adb shell stream open for as long as it should live.
+            if (startAttached(c, adb) && waitRunning(client)) return Result.Running
             Result.Failed("helper did not start. " + diagnose(c, adb, out))
         } catch (e: io.github.muntashirakon.adb.AdbPairingRequiredException) {
             prefs(c).edit().putBoolean("paired", false).apply(); Result.PairingRequired
         } catch (e: Exception) {
             Log.e(TAG, "launch failed", e); runCatching { adb.disconnect() }; Result.Failed(e.message ?: e.toString())
         }
+    }
+
+    /** Holds the adb shell that the helper runs in; closing it (or losing adb) ends the helper. */
+    @Volatile private var attached: Any? = null
+
+    private fun startAttached(c: Context, adb: AdbManager): Boolean = runCatching {
+        runCatching { (attached as? java.io.Closeable)?.close() }
+        shell(adb, "pkill -f '^$PROC'; sleep 0.3; echo ok")
+        val client = HelperClient(c)
+        val cmd = "export CLASSPATH='${c.applicationInfo.sourceDir}'; exec app_process /system/bin --nice-name=$PROC " +
+            "${HelperMain::class.java.name} ${client.port} '${client.token}' ${client.version} </dev/null >$LOG 2>&1"
+        attached = adb.openStream("shell:$cmd")
+        true
+    }.onFailure { Log.w(TAG, "attached start failed", it) }.getOrDefault(false)
+
+    private fun waitRunning(client: HelperClient): Boolean {
+        repeat(40) { if (client.isRunning()) return true; Thread.sleep(200) }
+        return false
     }
 
     fun enableRoot(c: Context) = prefs(c).edit().putBoolean("useRoot", true).apply()
