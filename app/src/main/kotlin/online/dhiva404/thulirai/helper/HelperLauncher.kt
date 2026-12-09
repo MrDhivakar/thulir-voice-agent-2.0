@@ -59,7 +59,7 @@ object HelperLauncher {
             client.exit()
             val out = shell(adb, command(c, client))
             repeat(75) { if (client.isRunning()) return Result.Running; Thread.sleep(200) }
-            Result.Failed("helper did not start. " + diagnose(adb, out))
+            Result.Failed("helper did not start. " + diagnose(c, adb, out))
         } catch (e: io.github.muntashirakon.adb.AdbPairingRequiredException) {
             prefs(c).edit().putBoolean("paired", false).apply(); Result.PairingRequired
         } catch (e: Exception) {
@@ -85,10 +85,15 @@ object HelperLauncher {
             "</dev/null >$LOG 2>&1 & echo launched"
 
     /** What the shell and the helper said, so "helper did not start" comes with a reason. */
-    private fun diagnose(adb: AdbManager, shellOutput: String): String = runCatching {
+    private fun diagnose(c: Context, adb: AdbManager, shellOutput: String): String = runCatching {
         val running = shell(adb, "pgrep -f '^$PROC' >/dev/null 2>&1 && echo process-alive || echo process-dead").trim()
-        val log = shell(adb, "tail -c 900 $LOG 2>&1").trim()
-        "$running. Shell: ${shellOutput.trim().take(200)}. Helper log: ${log.ifBlank { "(empty)" }}"
+        val log = shell(adb, "tail -c 600 $LOG 2>&1").trim()
+        val tools = shell(adb, "echo uid=\$(id -u); for t in setsid nohup timeout app_process; do command -v \$t >/dev/null 2>&1 && echo has-\$t || echo no-\$t; done").trim().replace('\n', ' ')
+        // Run once in the foreground for 3 s on a spare port to capture what it prints when it starts.
+        val trial = shell(adb,
+            "export CLASSPATH='${c.applicationInfo.sourceDir}'; " +
+                "(app_process /system/bin --nice-name=thulir_probe ${HelperMain::class.java.name} 47899 probe 0 2>&1 & P=\$!; sleep 3; kill \$P 2>/dev/null) | head -c 700").trim()
+        "$running. $tools. Shell: ${shellOutput.trim().take(100)}. Log: ${log.ifBlank { "(empty)" }}. Trial run: ${trial.ifBlank { "(no output)" }}"
     }.getOrElse { "no diagnostics (${it.message})" }
 
     private fun loopback(adb: AdbManager) = runCatching {

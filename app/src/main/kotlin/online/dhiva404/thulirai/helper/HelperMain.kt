@@ -19,13 +19,28 @@ object HelperMain {
 
     @JvmStatic
     fun main(args: Array<String>) {
+        // Uncaught errors in app_process only reach logcat; print them so the launcher log shows why we died.
+        System.err.println("thulir_helper: starting uid=${Process.myUid()} args=${args.size}")
+        try {
+            run(args)
+        } catch (t: Throwable) {
+            System.err.println("thulir_helper: crashed: $t")
+            t.printStackTrace()
+            Log.e(TAG, "crashed", t)
+            exitProcess(2)
+        }
+    }
+
+    private fun run(args: Array<String>) {
         val port = args.getOrNull(0)?.toIntOrNull() ?: die("missing port")
         val token = args.getOrNull(1) ?: die("missing token")
         val version = args.getOrNull(2)?.toLongOrNull() ?: 0L
-        val context = runCatching { HelperRuntime.install() }.onFailure { Log.e(TAG, "no context", it) }.getOrNull()
+        val context = runCatching { HelperRuntime.install() }
+            .onFailure { Log.e(TAG, "no context", it); System.err.println("thulir_helper: no context: $it") }.getOrNull()
         val audio = HelperAudio(context)
         val server = try { ServerSocket(port, 8, InetAddress.getByName("127.0.0.1")) } catch (e: Exception) { die("cannot bind: $e") }
         Log.i(TAG, "listening on $port uid=${Process.myUid()} version=$version")
+        System.err.println("thulir_helper: listening on $port")
         while (true) {
             val s = server.accept()
             Thread({ serve(s, token, version, audio) }, "helper-control").start()
