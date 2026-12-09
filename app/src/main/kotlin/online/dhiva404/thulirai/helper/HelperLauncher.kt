@@ -57,9 +57,9 @@ object HelperLauncher {
                 tcpMode(c, adb)
             }
             client.exit()
-            shell(adb, command(c, client))
-            repeat(30) { if (client.isRunning()) return Result.Running; Thread.sleep(200) }
-            Result.Failed("helper did not start")
+            val out = shell(adb, command(c, client))
+            repeat(75) { if (client.isRunning()) return Result.Running; Thread.sleep(200) }
+            Result.Failed("helper did not start. " + diagnose(adb, out))
         } catch (e: io.github.muntashirakon.adb.AdbPairingRequiredException) {
             prefs(c).edit().putBoolean("paired", false).apply(); Result.PairingRequired
         } catch (e: Exception) {
@@ -71,13 +71,25 @@ object HelperLauncher {
 
     private fun startWithRoot(c: Context, client: HelperClient): Result = runCatching {
         ProcessBuilder("su", "-c", command(c, client)).redirectErrorStream(true).start()
-        repeat(30) { if (client.isRunning()) return Result.Running; Thread.sleep(200) }
+        repeat(75) { if (client.isRunning()) return Result.Running; Thread.sleep(200) }
         Result.Failed("root helper did not start")
     }.getOrElse { Result.Failed(it.message ?: "root failed") }
 
+    private const val LOG = "/data/local/tmp/thulir_helper.log"
+
+    /** Starts the helper detached from the shell and writes everything it prints to [LOG] so failures can be shown. */
     private fun command(c: Context, client: HelperClient): String =
-        "pkill -f '^$PROC'; sleep 0.3; CLASSPATH='${c.applicationInfo.sourceDir}' setsid app_process /system/bin --nice-name=$PROC " +
-            "${HelperMain::class.java.name} ${client.port} '${client.token}' ${client.version} </dev/null >/dev/null 2>&1 &"
+        "pkill -f '^$PROC'; sleep 0.3; export CLASSPATH='${c.applicationInfo.sourceDir}'; " +
+            "if command -v setsid >/dev/null 2>&1; then S=setsid; else S=; fi; " +
+            "\$S app_process /system/bin --nice-name=$PROC ${HelperMain::class.java.name} ${client.port} '${client.token}' ${client.version} " +
+            "</dev/null >$LOG 2>&1 & echo launched"
+
+    /** What the shell and the helper said, so "helper did not start" comes with a reason. */
+    private fun diagnose(adb: AdbManager, shellOutput: String): String = runCatching {
+        val running = shell(adb, "pgrep -f '^$PROC' >/dev/null 2>&1 && echo process-alive || echo process-dead").trim()
+        val log = shell(adb, "tail -c 900 $LOG 2>&1").trim()
+        "$running. Shell: ${shellOutput.trim().take(200)}. Helper log: ${log.ifBlank { "(empty)" }}"
+    }.getOrElse { "no diagnostics (${it.message})" }
 
     private fun loopback(adb: AdbManager) = runCatching {
         adb.setTimeout(4_000, TimeUnit.MILLISECONDS); adb.connect("127.0.0.1", TCP_PORT)
